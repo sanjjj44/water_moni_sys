@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Water Monitor – User & Admin Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+
+    <!-- Leaflet (free map + OSM tiles) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        :root {
+            --bg: radial-gradient(circle at top left, #4e54c8, #141e30);
+            --card-bg: rgba(255, 255, 255, 0.12);
+            --text-main: #f8f9fa;
+        }
+
+        [data-theme="dark"] {
+            --bg: radial-gradient(circle at top left, #050816, #020308);
+            --card-bg: rgba(15, 15, 25, 0.9);
+            --text-main: #f8f9fa;
+        }
+
+        [data-theme="light"] {
+            --bg: #f3f4ff;
+            --card-bg: #ffffff;
+            --text-main: #212529;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+            background: var(--bg);
+            color: var(--text-main);
+        }
+
+        .glass {
+            background: var(--card-bg);
+            border-radius: 18px;
+            backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+        }
+
+        .full-height {
+            min-height: calc(100vh - 80px);
+        }
+
+        .live-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #00ff88;
+            box-shadow: 0 0 10px rgba(0, 255, 136, .8);
+            display: inline-block;
+        }
+
+        #loginPage {
+            max-width: 420px;
+            margin: 80px auto;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(12px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .fade-in-up {
+            animation: fadeInUp .5s ease-out;
+        }
+
+        #map {
+            width: 100%;
+            height: 320px;
+            border-radius: 16px;
+        }
+
+        .location-item {
+            cursor: pointer;
+            transition: all .2s ease;
+        }
+
+        .location-item:hover {
+            background: rgba(0, 0, 0, 0.15);
+            transform: translateY(-2px);
+        }
+
+        .location-active {
+            outline: 2px solid #00ff88;
+        }
+
+        .stat-big {
+            font-size: 2.3rem;
+            font-weight: 700;
+        }
+
+        .safe {
+            color: #00ff88;
+            text-shadow: 0 0 12px rgba(0, 255, 136, .6);
+        }
+
+        .warning {
+            color: #ffc107;
+            text-shadow: 0 0 12px rgba(255, 193, 7, .6);
+        }
+
+        .danger {
+            color: #ff4d4f;
+            text-shadow: 0 0 12px rgba(255, 77, 79, .6);
+        }
+
+        .small-label {
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: .05em;
+        }
+
+        .pointer {
+            cursor: pointer;
+        }
+
+        .admin-badge {
+            font-size: 0.7rem;
+        }
+
+        .settings-control label {
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+
+<body data-theme="dark">
+
+    <!-- LOGIN VIEW -->
+    <div id="loginPage" class="glass p-4 fade-in-up">
+        <div class="text-center mb-3">
+            <i class="fas fa-tint fa-3x text-info mb-2"></i>
+            <h3 class="mb-1">Water Monitor – Login</h3>
+            <small class="text-light">Enter name & role to continue</small>
+        </div>
+        <form id="loginForm">
+            <div class="mb-3">
+                <label class="form-label">Your name</label>
+                <input type="text" id="loginName" class="form-control bg-dark text-white border-secondary"
+                    placeholder="Example: Asha" required>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Role</label>
+                <select id="loginRole" class="form-select bg-dark text-white border-secondary">
+                    <option value="user">User</option>
+                    <option value="admin">Admin</option>
+                </select>
+            </div>
+            <button type="submit" class="btn btn-success w-100 py-2">
+                <i class="fas fa-right-to-bracket me-1"></i> Login
+            </button>
+        </form>
+    </div>
+
+    <!-- MAIN DASHBOARD VIEW -->
+    <div id="dashboardPage" class="d-none">
+        <!-- Top bar -->
+        <nav class="navbar navbar-dark px-3" style="background:rgba(0,0,0,0.55);">
+            <span class="navbar-brand mb-0 h1">
+                <i class="fas fa-tint me-2"></i>Water Monitor
+            </span>
+            <div class="d-flex align-items-center gap-3">
+                <div class="glass px-3 py-1 small">
+                    <span class="live-dot me-2"></span> LIVE Chennai Region
+                </div>
+
+                <!-- Theme + font size (user settings) -->
+                <div class="d-flex align-items-center gap-2 settings-control">
+                    <label class="me-1 mb-0">Dark mode</label>
+                    <div class="form-check form-switch m-0">
+                        <input class="form-check-input" type="checkbox" id="darkToggle" checked>
+                    </div>
+                    <label class="ms-3 me-1 mb-0">Font</label>
+                    <select id="fontSizeSelect" class="form-select form-select-sm bg-dark text-white border-secondary">
+                        <option value="14">Small</option>
+                        <option value="16" selected>Normal</option>
+                        <option value="18">Large</option>
+                    </select>
+                </div>
+
+                <div class="text-end me-3 small d-none d-md-block">
+                    <div>Time:</div>
+                    <div id="clock" class="fw-semibold"></div>
+                </div>
+
+
+
+                <div class="text-end me-2">
+                    <div class="small text-light">Logged in</div>
+                    <div class="fw-semibold" id="userDisplay">User</div>
+                    <span class="badge bg-secondary admin-badge" id="roleDisplay">User</span>
+                </div>
+                <button id="logoutBtn" class="btn btn-outline-light btn-sm">
+                    <i class="fas fa-right-from-bracket me-1"></i> Logout
+                </button>
+            </div>
+        </nav>
+
+        <div class="container-fluid py-4 full-height">
+            <!-- USER AREA -->
+            <div id="userArea">
+                <div class="row g-3">
+                    <!-- LEFT: Map + location list -->
+                    <div class="col-lg-7 col-md-12">
+                        <div class="glass p-3 mb-3">
+                            <h6 class="mb-2">
+                                <i class="fas fa-map-location-dot me-1"></i>
+                                Water Bodies Map (OpenStreetMap + Leaflet)
+                            </h6>
+                            <div id="map"></div>
+                            <small class="text-light d-block mt-2">
+                                • Click any marker (river, lake, pond, canal, stream) or use the list below.
+                                • Live stats and chart will update only for the selected water body.
+                            </small>
+                        </div>
+
+                        <div class="glass p-3">
+                            <h6 class="mb-2">
+                                <i class="fas fa-list-ul me-1"></i> Water Bodies
+                            </h6>
+                            <div id="locationList" class="small">
+                                <!-- Filled by JS -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- RIGHT: live stats + chart + app feedback & report -->
+                    <div class="col-lg-5 col-md-12">
+                        <!-- Live stats for selected water body -->
+                        <div class="glass p-3 mb-3">
+                            <h6 class="mb-2">
+                                <i class="fas fa-droplet me-1"></i>
+                                Live Stats – <span id="liveName">Adyar River</span>
+                            </h6>
+                            <div class="row">
+                                <div class="col-4 text-center">
+                                    <div class="small-label text-secondary">pH</div>
+                                    <div id="phLive" class="stat-big safe">7.2</div>
+                                    <div id="phStatus" class="small safe">Safe</div>
+                                </div>
+                                <div class="col-4 text-center">
+                                    <div class="small-label text-secondary">Turbidity</div>
+                                    <div id="turbidityLive" class="stat-big warning">4.8</div>
+                                    <div id="turbidityStatus" class="small warning">Medium</div>
+                                </div>
+                                <div class="col-4 text-center">
+                                    <div class="small-label text-secondary">Temp °C</div>
+                                    <div id="tempLive" class="stat-big text-info">23.1</div>
+                                    <div id="tempStatus" class="small text-info">OK</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Chart -->
+                        <div class="glass p-3 mb-3">
+                            <h6 class="mb-2"><i class="fas fa-chart-line me-1"></i> pH Trend (selected water body)</h6>
+                            <div style="height:200px;">
+                                <canvas id="trendChart"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- App feedback + Report -->
+                        <div class="glass p-3 mb-3">
+                            <h6 class="mb-2"><i class="fas fa-star-half-alt me-1"></i> Feedback for Application</h6>
+                            <form id="appFeedbackForm">
+                                <div class="mb-2">
+                                    <label class="form-label small">Rating</label>
+                                    <select id="appRating"
+                                        class="form-select form-select-sm bg-dark text-white border-secondary">
+                                        <option value="5">⭐⭐⭐⭐⭐ Excellent</option>
+                                        <option value="4">⭐⭐⭐⭐ Good</option>
+                                        <option value="3">⭐⭐⭐ Average</option>
+                                        <option value="2">⭐⭐ Poor</option>
+                                        <option value="1">⭐ Very bad</option>
+                                    </select>
+                                </div>
+                                <div class="mb-2">
+                                    <label class="form-label small">Comments</label>
+                                    <textarea id="appFeedbackText" rows="2"
+                                        class="form-control form-control-sm bg-dark text-white border-secondary"
+                                        placeholder="Tell us how to improve..."></textarea>
+                                </div>
+                                <button class="btn btn-info btn-sm w-100" type="submit">
+                                    <i class="fas fa-paper-plane me-1"></i> Submit app feedback
+                                </button>
+                            </form>
+                        </div>
+
+                        <div class="glass p-3">
+                            <h6 class="mb-2"><i class="fas fa-comment-dots me-1"></i> Report Water Problem</h6>
+                            <form id="reportForm">
+                                <div class="mb-2">
+                                    <label class="form-label small">Location</label>
+                                    <select id="reportLocation"
+                                        class="form-select form-select-sm bg-dark text-white border-secondary"></select>
+                                </div>
+                                <div class="mb-2">
+                                    <label class="form-label small">Pollution level (1–10)</label>
+                                    <input type="range" class="form-range" id="pollutionRange" min="1" max="10"
+                                        value="5">
+                                    <small id="pollutionLabel" class="text-light">5 / 10</small>
+                                </div>
+                                <div class="mb-2">
+                                    <div class="mb-2">
+                                        <label class="form-label small">Issue type(s)</label>
+                                        <div class="glass p-2" style="max-height: 120px; overflow-y: auto;">
+                                            <div class="form-check">
+                                                <input class="form-check-input issue-checkbox" type="checkbox" value="Plastic waste" id="issuePlastic">
+                                                <label class="form-check-label small" for="issuePlastic">Plastic waste</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input issue-checkbox" type="checkbox" value="Chemical smell" id="issueChem">
+                                                <label class="form-check-label small" for="issueChem">Chemical smell</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input issue-checkbox" type="checkbox" value="Sewage discharge" id="issueSewage">
+                                                <label class="form-check-label small" for="issueSewage">Sewage discharge</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input issue-checkbox" type="checkbox" value="Foam / froth" id="issueFoam">
+                                                <label class="form-check-label small" for="issueFoam">Foam / froth</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input issue-checkbox" type="checkbox" value="Fish kill" id="issueFish">
+                                                <label class="form-check-label small" for="issueFish">Fish kill</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input issue-checkbox" type="checkbox" value="Other" id="issueOther">
+                                                <label class="form-check-label small" for="issueOther">Other</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                <div class="mb-2">
+                                    <label class="form-label small">Description</label>
+                                    <textarea id="issueDesc" rows="2"
+                                        class="form-control form-control-sm bg-dark text-white border-secondary"
+                                        placeholder="Describe what you observed..."></textarea>
+                                </div>
+                                <button class="btn btn-success btn-sm w-100 mb-2" type="submit">
+                                    <i class="fas fa-paper-plane me-1"></i> Submit report
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ADMIN AREA -->
+            <div id="adminArea" class="d-none">
+                <div class="row g-3">
+                    <div class="col-lg-4 col-md-6">
+                        <div class="glass p-3 h-100">
+                            <h6 class="mb-3"><i class="fas fa-gauge-high me-1"></i> Overview</h6>
+                            <div class="d-flex justify-content-between mb-2">
+                                <div>Reports submitted</div>
+                                <div id="adminReportCount" class="fw-bold">0</div>
+                            </div>
+                            <div class="d-flex justify-content-between mb-2">
+                                <div>App feedback submitted</div>
+                                <div id="adminFeedbackCount" class="fw-bold">0</div>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <div>Unique locations reported</div>
+                                <div id="adminLocationCount" class="fw-bold">0</div>
+                            </div>
+                            <hr>
+                            <small class="text-secondary">
+                                This is an in-browser admin view. Later we can connect it to real database and
+                                authentication.
+                            </small>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 col-md-6">
+                        <div class="glass p-3 h-100">
+                            <h6 class="mb-3"><i class="fas fa-triangle-exclamation me-1"></i> Recent Reports</h6>
+                            <div id="adminReportsList" class="small">
+                                <!-- filled by JS -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 col-md-12">
+                        <div class="glass p-3 h-100">
+                            <h6 class="mb-3"><i class="fas fa-message me-1"></i> App Feedback</h6>
+                            <div id="adminFeedbackList" class="small">
+                                <!-- filled by JS -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div> <!-- container-fluid -->
+    </div> <!-- dashboardPage -->
+
+    <script>
+        // ---------- THEME & FONT SIZE ----------
+        const root = document.documentElement;
+        const darkToggle = document.getElementById('darkToggle');
+        const fontSizeSelect = document.getElementById('fontSizeSelect');
+
+        function applyTheme(theme) {
+            document.body.setAttribute('data-theme', theme);
+            localStorage.setItem('wm_theme', theme);
+        }
+        function applyFontSize(size) {
+            document.body.style.fontSize = size + 'px';
+            localStorage.setItem('wm_font', size);
+        }
+
+        darkToggle.addEventListener('change', () => {
+            applyTheme(darkToggle.checked ? 'dark' : 'light');
+        });
+        fontSizeSelect.addEventListener('change', () => {
+            applyFontSize(fontSizeSelect.value);
+        });
+
+        // Load saved settings
+        const savedTheme = localStorage.getItem('wm_theme') || 'dark';
+        applyTheme(savedTheme);
+        darkToggle.checked = savedTheme === 'dark';
+        const savedFont = localStorage.getItem('wm_font') || '16';
+        applyFontSize(savedFont);
+        fontSizeSelect.value = savedFont;
+
+        // ---------- LOGIN / ROLE ----------
+        const loginPage = document.getElementById('loginPage');
+        const dashboardPage = document.getElementById('dashboardPage');
+        const loginForm = document.getElementById('loginForm');
+        const loginNameInput = document.getElementById('loginName');
+        const loginRoleSelect = document.getElementById('loginRole');
+        const userDisplay = document.getElementById('userDisplay');
+        const roleDisplay = document.getElementById('roleDisplay');
+        const logoutBtn = document.getElementById('logoutBtn');
+        const userArea = document.getElementById('userArea');
+        const adminArea = document.getElementById('adminArea');
+
+
+        let currentRole = 'user';
+
+        function showDashboard(name, role) {
+            currentRole = role;
+            userDisplay.textContent = name;
+            roleDisplay.textContent = role === 'admin' ? 'Admin' : 'User';
+            roleDisplay.className = 'badge ' + (role === 'admin' ? 'bg-warning admin-badge' : 'bg-secondary admin-badge');
+
+            loginPage.classList.add('d-none');
+            dashboardPage.classList.remove('d-none');
+
+            localStorage.setItem('wm_user', name);
+            localStorage.setItem('wm_role', role);
+
+            updateRoleView();
+        }
+        function showLogin() {
+            dashboardPage.classList.add('d-none');
+            loginPage.classList.remove('d-none');
+            localStorage.removeItem('wm_user');
+            localStorage.removeItem('wm_role');
+        }
+
+        function updateRoleView() {
+            if (currentRole === 'admin') {
+                userArea.classList.add('d-none');
+                adminArea.classList.remove('d-none');
+            } else {
+                userArea.classList.remove('d-none');
+                adminArea.classList.add('d-none');
+            }
+        }
+
+        loginForm.addEventListener('submit', e => {
+            e.preventDefault();
+            const name = loginNameInput.value.trim();
+            const role = loginRoleSelect.value;
+            if (!name) return;
+            showDashboard(name, role);
+        });
+        logoutBtn.addEventListener('click', showLogin);
+
+
+
+        // Restore session
+        const savedUser = localStorage.getItem('wm_user');
+        const savedRole = localStorage.getItem('wm_role') || 'user';
+        if (savedUser) showDashboard(savedUser, savedRole);
+
+        // ---------- CLOCK ----------
+        function updateClock() {
+            const el = document.getElementById('clock');
+            if (el) {
+                el.textContent = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+            }
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        // ---------- DATA MODEL & API ----------
+        const API_BASE = 'http://localhost:8000/api';
+        let waterBodies = [];
+
+        let currentLocation = null; // Will start with first loaded
+        let metrics = { ph: 7.2, turbidity: 4.8, temp: 23.1 };
+        const phHistory = Array(20).fill(metrics.ph);
+
+        // ---------- LEAFLET MAP ----------
+        let map = L.map('map').setView([13.04, 80.27], 10.5);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+
+        const markers = {};
+
+        async function loadWaterBodies() {
+            try {
+                const res = await fetch(`${API_BASE}/water-bodies`);
+                if (!res.ok) throw new Error('API Error');
+                waterBodies = await res.json();
+
+                // Clear old markers if any (conceptually, though we only run this once)
+                // Add markers
+                waterBodies.forEach(wb => {
+                    const marker = L.marker([wb.lat, wb.lng]).addTo(map)
+                        .bindPopup(`<strong>${wb.name}</strong><br>${wb.type}`);
+                    marker.on('click', () => setCurrentLocation(wb.id, true));
+                    markers[wb.id] = marker;
+                });
+
+                // Init first location
+                if (waterBodies.length > 0) {
+                    setCurrentLocation(waterBodies[0].id);
+                }
+
+                fillReportLocations();
+                updateAdminView(); // Load initial reports
+            } catch (err) {
+                console.error("Failed to load water bodies:", err);
+                document.getElementById('locationList').innerHTML = '<div class="text-danger p-2 small">Error loading data. Is the backend running?</div>';
+            }
+        }
+
+        // ---------- LOCATION LIST + REPORT DROPDOWN ----------
+        const locationListDiv = document.getElementById('locationList');
+        const reportLocationSelect = document.getElementById('reportLocation');
+        const liveName = document.getElementById('liveName');
+
+        function setCurrentLocation(id, fromMap = false) {
+            currentLocation = id;
+            const wb = waterBodies.find(w => w.id === id);
+            if (!wb) return;
+
+            liveName.textContent = `${wb.name} (${wb.type})`;
+            renderLocationList();
+
+            // center map if selected from list
+            if (!fromMap) {
+                map.setView([wb.lat, wb.lng], 12);
+                markers[id].openPopup();
+            }
+        }
+
+        function renderLocationList() {
+            locationListDiv.innerHTML = '';
+            waterBodies.forEach(w => {
+                const div = document.createElement('div');
+                div.className = 'location-item d-flex align-items-center justify-content-between px-2 py-1 rounded-3 mb-1';
+                if (w.id === currentLocation) div.classList.add('location-active');
+                div.dataset.id = w.id;
+                div.innerHTML = `
+                    <span>
+                    <i class="fas fa-location-dot me-1 text-info"></i>
+                    ${w.name} <span class="text-secondary">(${w.type})</span>
+                    </span>
+                    <span class="badge bg-dark border border-light">Select</span>
+                `;
+                div.onclick = () => setCurrentLocation(w.id, false);
+                locationListDiv.appendChild(div);
+            });
+        }
+
+        function fillReportLocations() {
+            reportLocationSelect.innerHTML = waterBodies
+                .map(w => `<option value="${w.id}">${w.name} (${w.type})</option>`)
+                .join('');
+        }
+
+        // ---------- CHART ----------
+        const trendCtx = document.getElementById('trendChart').getContext('2d');
+        const trendChart = new Chart(trendCtx, {
+            type: 'line',
+            data: {
+                labels: Array(phHistory.length).fill(''),
+                datasets: [{
+                    label: 'pH',
+                    data: phHistory,
+                    borderColor: '#00ff88',
+                    backgroundColor: 'rgba(0,255,136,0.16)',
+                    borderWidth: 2,
+                    tension: 0.35,
+                    pointRadius: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: { min: 6, max: 9, ticks: { color: '#ddd' } },
+                    x: { ticks: { display: false } }
+                },
+                plugins: { legend: { labels: { color: '#fff' } } },
+                animation: false
+            }
+        });
+
+        // ---------- LIVE STATS UPDATE ----------
+        const phLive = document.getElementById('phLive');
+        const turbidityLive = document.getElementById('turbidityLive');
+        const tempLive = document.getElementById('tempLive');
+        const phStatus = document.getElementById('phStatus');
+        const turbidityStatus = document.getElementById('turbidityStatus');
+        const tempStatus = document.getElementById('tempStatus');
+
+        function updateLiveStats() {
+            phLive.textContent = metrics.ph.toFixed(1);
+            turbidityLive.textContent = metrics.turbidity.toFixed(1);
+            tempLive.textContent = metrics.temp.toFixed(1);
+
+            // pH
+            if (metrics.ph < 6.5 || metrics.ph > 8.5) {
+                phLive.className = 'stat-big danger';
+                phStatus.className = 'small danger';
+                phStatus.textContent = 'Out of safe range';
+            } else {
+                phLive.className = 'stat-big safe';
+                phStatus.className = 'small safe';
+                phStatus.textContent = 'Safe';
+            }
+
+            // Turbidity
+            if (metrics.turbidity > 8) {
+                turbidityLive.className = 'stat-big danger';
+                turbidityStatus.className = 'small danger';
+                turbidityStatus.textContent = 'High';
+            } else if (metrics.turbidity > 5) {
+                turbidityLive.className = 'stat-big warning';
+                turbidityStatus.className = 'small warning';
+                turbidityStatus.textContent = 'Medium';
+            } else {
+                turbidityLive.className = 'stat-big safe';
+                turbidityStatus.className = 'small safe';
+                turbidityStatus.textContent = 'Low';
+            }
+
+            // Temp
+            tempLive.className = 'stat-big text-info';
+            tempStatus.className = 'small text-info';
+            tempStatus.textContent = 'OK';
+        }
+
+        function pushPhHistory(ph) {
+            phHistory.push(ph);
+            if (phHistory.length > 20) phHistory.shift();
+            trendChart.data.datasets[0].data = phHistory;
+            trendChart.update('none');
+        }
+
+        // Simulate live changes locally for now (can move to backend later)
+        setInterval(() => {
+            metrics.ph = Math.max(6, Math.min(9, metrics.ph + (Math.random() - 0.5) * 0.2));
+            metrics.turbidity = Math.max(1, Math.min(12, metrics.turbidity + (Math.random() - 0.5) * 0.7));
+            metrics.temp = Math.max(20, Math.min(32, metrics.temp + (Math.random() - 0.5) * 0.4));
+
+            updateLiveStats();
+            pushPhHistory(metrics.ph);
+        }, 3000);
+
+        updateLiveStats();
+
+        // ---------- REPORTS + APP FEEDBACK (USER) ----------
+        const pollutionRange = document.getElementById('pollutionRange');
+        const pollutionLabel = document.getElementById('pollutionLabel');
+        const reportForm = document.getElementById('reportForm');
+        const appFeedbackForm = document.getElementById('appFeedbackForm');
+        const appRating = document.getElementById('appRating');
+        const appFeedbackText = document.getElementById('appFeedbackText');
+
+        pollutionRange.addEventListener('input', () => {
+            pollutionLabel.textContent = pollutionRange.value + ' / 10';
+        });
+
+        reportForm.addEventListener('submit', async e => {
+            e.preventDefault();
+            const locId = reportLocationSelect.value;
+            const body = waterBodies.find(w => w.id === locId);
+            if (!body) return;
+
+            const selectedIssues = Array.from(document.querySelectorAll('.issue-checkbox:checked'))
+                .map(cb => cb.value);
+
+            if (selectedIssues.length === 0) {
+                alert('Please select at least one issue type');
+                return;
+            }
+
+            const payload = {
+                locationId: locId,
+                locationName: body.name,
+                pollutionLevel: Number(pollutionRange.value),
+                issueTypes: selectedIssues,
+                description: document.getElementById('issueDesc').value.trim()
+            };
+
+            try {
+                const res = await fetch(`${API_BASE}/reports`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) {
+                    alert('Report submitted successfully!');
+                    reportForm.reset();
+                    pollutionRange.value = 5;
+                    pollutionLabel.textContent = '5 / 10';
+                    // Manually uncheck since reset might not clear custom checkbox logic if needed, but standard reset works
+                    updateAdminView(); // Refresh admin list
+                } else {
+                    alert('Failed to submit report');
+                }
+            } catch (err) {
+                console.error(err);
+                alert('Error connecting to server');
+            }
+        });
+
+        appFeedbackForm.addEventListener('submit', async e => {
+            e.preventDefault();
+            const payload = {
+                rating: Number(appRating.value),
+                comment: appFeedbackText.value.trim()
+            };
+
+            try {
+                const res = await fetch(`${API_BASE}/feedback`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) {
+                    alert('Feedback submitted!');
+                    appFeedbackForm.reset();
+                    updateAdminView();
+                } else {
+                    alert('Failed to submit feedback');
+                }
+            } catch (err) {
+                console.error(err);
+                alert('Error connecting to server');
+            }
+        });
+
+        // ---------- ADMIN VIEW ----------
+        const adminReportCount = document.getElementById('adminReportCount');
+        const adminFeedbackCount = document.getElementById('adminFeedbackCount');
+        const adminLocationCount = document.getElementById('adminLocationCount');
+        const adminReportsList = document.getElementById('adminReportsList');
+        const adminFeedbackList = document.getElementById('adminFeedbackList');
+
+        async function updateAdminView() {
+            // Only fetch if admin area is visible or just generally to keep data fresh? 
+            // We'll fetch unconditionally for simplicity, but in prod checks are better.
+            try {
+                // Fetch Reports
+                const repRes = await fetch(`${API_BASE}/reports`);
+                const reports = await repRes.json();
+
+                // Fetch Feedback
+                const feedRes = await fetch(`${API_BASE}/feedback`);
+                const appFeedbacks = await feedRes.json();
+
+                // Update UI - Stats
+                adminReportCount.textContent = reports.length;
+                adminFeedbackCount.textContent = appFeedbacks.length;
+                const uniqueLocations = new Set(reports.map(r => r.locationId));
+                adminLocationCount.textContent = uniqueLocations.size;
+
+                // Update UI - Lists
+                if (!reports.length) {
+                    adminReportsList.innerHTML = '<small class="text-secondary">No reports yet.</small>';
+                } else {
+                    // Show latest 8
+                    adminReportsList.innerHTML = reports.slice(0, 8).map(r => `
+                        <div class="border-top border-secondary pt-1 mt-1 small">
+                            <strong>${r.locationName}</strong> – ${
+                                Array.isArray(r.issueTypes) ? r.issueTypes.join(', ') : r.issueType /* Fallback for old data */
+                            }<br>
+                            <span class="text-secondary">Pollution ${r.pollutionLevel}/10 • ${new Date(r.timestamp).toLocaleTimeString()}</span><br>
+                            <span>${r.description || '<em>No description</em>'}</span>
+                        </div>
+                    `).join('');
+                }
+
+                if (!appFeedbacks.length) {
+                    adminFeedbackList.innerHTML = '<small class="text-secondary">No app feedback yet.</small>';
+                } else {
+                    adminFeedbackList.innerHTML = appFeedbacks.slice(0, 8).map(f => `
+                        <div class="border-top border-secondary pt-1 mt-1 small">
+                            <strong>Rating:</strong> ${'⭐'.repeat(f.rating)} (${f.rating}/5)<br>
+                            <span class="text-secondary">${new Date(f.timestamp).toLocaleTimeString()}</span><br>
+                            <span>${f.comment || '<em>No comments</em>'}</span>
+                        </div>
+                    `).join('');
+                }
+
+            } catch (err) {
+                console.error("Admin view update failed", err);
+            }
+        }
+
+        // Initial Load
+        loadWaterBodies();
+    </script>
+</body>
+
+</html>
